@@ -1,0 +1,967 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User migration demo</title>
+<meta name="claude:search" content="Interactive demo of an operations tool for scheduling user account migrations client by client, using sample data. Shows a filterable table of clients with migration status pills, scheduled dates and user progress, a selection panel to run reports or live runs, a streaming run log and a status editor dialog. Similar to an admin console or batch job scheduler.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --border: #dde1e6;
+  --text: #1b1f24; --muted: #5d6670; --accent: #1f6feb; --accent-text: #ffffff;
+  --ok: #1a7f37; --ok-bg: #e6f4ea; --warn: #9a6700; --warn-bg: #fff4d6;
+  --bad: #c62828; --bad-bg: #fdecea; --idle: #5d6670; --idle-bg: #eef0f3;
+  --prod: #b42318; --log-bg: #0f1419; --log-text: #d6dde4;
+  --radius: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #171b21; --surface-2: #1e232b; --border: #2c333d;
+    --text: #e6e9ed; --muted: #9aa4ae; --accent: #4c8dff; --accent-text: #0b0e12;
+    --ok: #4ac26b; --ok-bg: #12301c; --warn: #e3b341; --warn-bg: #33280c;
+    --bad: #ff6b6b; --bad-bg: #3a1616; --idle: #9aa4ae; --idle-bg: #232931;
+    --prod: #ff5a4e; --log-bg: #090c0f; --log-text: #cfd6dd;
+    color-scheme: dark; }
+}
+:root[data-theme="dark"] {
+    --bg: #0f1216; --surface: #171b21; --surface-2: #1e232b; --border: #2c333d;
+    --text: #e6e9ed; --muted: #9aa4ae; --accent: #4c8dff; --accent-text: #0b0e12;
+    --ok: #4ac26b; --ok-bg: #12301c; --warn: #e3b341; --warn-bg: #33280c;
+    --bad: #ff6b6b; --bad-bg: #3a1616; --idle: #9aa4ae; --idle-bg: #232931;
+    --prod: #ff5a4e; --log-bg: #090c0f; --log-text: #cfd6dd;
+    color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 20px; background: var(--surface); border-bottom: 1px solid var(--border); }
+header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+.env { font-weight: 700; font-size: 12px; letter-spacing: .06em; padding: 3px 9px;
+  border-radius: 999px; background: var(--idle-bg); color: var(--text); }
+.env.prod { background: var(--prod); color: #fff; }
+header .spacer { flex: 1; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px;
+  padding: 16px 20px 120px; max-width: 1500px; margin: 0 auto; }
+@media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--muted); margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.notice { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--radius);
+  background: var(--warn-bg); color: var(--warn); border: 1px solid var(--border); }
+.notice.error { background: var(--bad-bg); color: var(--bad); }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 12px 14px;
+  border-bottom: 1px solid var(--border); }
+input[type=search] { flex: 1 1 200px; min-width: 0; padding: 7px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chip[aria-pressed=true] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.chip .n { opacity: .75; margin-left: 4px; }
+button { font: inherit; cursor: pointer; }
+.btn { border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  padding: 7px 12px; border-radius: 6px; }
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn.primary:hover:not(:disabled), .btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
+.btn.primary:hover:not(:disabled) { background: var(--accent); }
+.btn.danger:hover:not(:disabled) { background: var(--bad); }
+.btn:focus-visible, .chip:focus-visible, .expander:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.link { border: none; background: none; color: var(--accent); padding: 4px 6px; }
+.table-wrap { max-height: calc(100vh - 260px); overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { position: sticky; top: 0; background: var(--surface-2); font-size: 12px; color: var(--muted);
+  font-weight: 600; z-index: 1; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.client-row:hover { background: var(--surface-2); }
+tr.client-row.selected { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.expander { border: none; background: none; color: var(--muted); width: 22px; padding: 0; }
+.pill { display: inline-block; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.migrated { background: var(--ok-bg); color: var(--ok); }
+.pill.partial { background: var(--warn-bg); color: var(--warn); }
+.pill.attention { background: var(--bad-bg); color: var(--bad); }
+.pill.not_started { background: var(--idle-bg); color: var(--idle); }
+.pill.unknown { background: var(--idle-bg); color: var(--idle); }
+.pill.wf-not_started { background: var(--idle-bg); color: var(--idle); }
+.pill.wf-in_progress { background: var(--warn-bg); color: var(--warn); }
+.pill.wf-scheduled { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.pill.wf-complete { background: var(--ok-bg); color: var(--ok); }
+.wf-btn { border: none; background: none; padding: 0; text-align: left; color: inherit; }
+.wf-btn:hover .pill { outline: 1px solid currentColor; }
+.wf-date { display: block; font-size: 11.5px; margin-top: 2px; }
+.wf-date.overdue { color: var(--bad); font-weight: 600; }
+select { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font: inherit; }
+dialog textarea { padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font: inherit; resize: vertical; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.field-err { color: var(--bad); font-size: 12.5px; min-height: 1em; }
+tr.user-row td { background: var(--surface-2); font-size: 13px; padding-top: 5px; padding-bottom: 5px; }
+tr.user-row td:first-child { padding-left: 34px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.empty { padding: 30px; text-align: center; color: var(--muted); }
+.side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sel-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.sel-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 140px; overflow: auto; }
+.tag { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+  padding: 2px 6px 2px 8px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; }
+.tag button { border: none; background: none; color: var(--muted); padding: 0 2px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.actions .wide { grid-column: 1 / -1; }
+.log { background: var(--log-bg); color: var(--log-text); margin: 0; padding: 10px 12px;
+  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap;
+  word-break: break-word; max-height: 300px; overflow: auto; border-radius: 0 0 var(--radius) var(--radius); }
+.job-head { padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--border); }
+.runs { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; }
+.runs li { padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.runs li:last-child { border-bottom: none; }
+dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text);
+  max-width: 520px; width: calc(100% - 32px); padding: 0; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+dialog .d-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+dialog h3 { margin: 0; font-size: 16px; }
+dialog .d-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px;
+  border-top: 1px solid var(--border); }
+dialog input { padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font: inherit; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+@media (max-width: 640px) {
+  header, main { padding-left: 16px; padding-right: 16px; }
+  .hide-sm { display: none; }
+}
+
+.demo-note { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center;
+  padding: 10px max(20px, env(safe-area-inset-right, 0px)) 10px max(20px, env(safe-area-inset-left, 0px));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.demo-note strong { font-weight: 650; }
+.demo-note details { flex: 1 1 320px; }
+.demo-note summary { cursor: pointer; color: var(--accent); }
+.demo-note ul { margin: 6px 0 2px; padding-left: 18px; }
+.toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 8px; font-size: 13.5px;
+  max-width: min(520px, calc(100vw - 32px)); z-index: 50; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+#preview-dlg pre { margin: 0; max-height: 50vh; overflow: auto; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; font-size: 12.5px; white-space: pre-wrap; }
+#preview-dlg table { font-size: 13px; }
+@media (max-width: 640px) { header, main { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); } }
+</style>
+<header>
+  <h1>EDI Portal user migration</h1>
+  <span id="env" class="env">…</span>
+  <span class="spacer"></span>
+  <span id="loaded" class="muted small"></span>
+  <button class="btn" id="refresh">Refresh</button>
+</header>
+<div class="demo-note" role="note">
+  <span><strong>Demo with sample data.</strong> Nothing here connects to AWS, Cognito or a database. Changes reset when you reload.</span>
+  <details>
+    <summary>What to try</summary>
+    <ul>
+      <li>Filter by <em>Migration Scheduled</em>: soonest dates first, overdue in red.</li>
+      <li>Click a status pill to edit one client, or tick clients and use <em>Set status…</em> to schedule a batch.</li>
+      <li>Expand a client (▸) to see users and pick single users.</li>
+      <li><em>Run report</em> and <em>Run live…</em> simulate a run. A live run updates user progress and moves the client to In Progress or Migration Complete.</li>
+    </ul>
+  </details>
+</div>
+
+
+<main>
+  <section>
+    <div id="notices"></div>
+    <div class="card">
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="Filter by client or username" aria-label="Filter">
+        <div class="chips" id="chips" role="group" aria-label="Migration status filter"></div>
+        <select id="progress-filter" aria-label="User progress filter">
+          <option value="all">Any user progress</option>
+          <option value="not_started">Not started</option>
+          <option value="partial">Partly migrated</option>
+          <option value="attention">Needs attention</option>
+          <option value="migrated">Migrated</option>
+        </select>
+      </div>
+      <div class="toolbar small">
+        <button class="btn link" id="sel-visible">Select all shown</button>
+        <button class="btn link" id="sel-none">Clear selection</button>
+        <span class="spacer" style="flex:1"></span>
+        <span id="shown" class="muted"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:34px"><input type="checkbox" id="check-visible" aria-label="Select all shown"></th>
+              <th style="width:28px"></th>
+              <th>Client</th>
+              <th class="num">Users</th>
+              <th class="num">Migrated</th>
+              <th class="num hide-sm">Needs attention</th>
+              <th>Migration status</th>
+              <th>User progress</th>
+              <th class="hide-sm">Last attempt</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" class="empty" hidden>No clients match the filter.</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>Selection</h2>
+      <div class="sel-body">
+        <div id="sel-summary" class="muted">Nothing selected. Tick clients, or expand a client to pick single users.</div>
+        <div id="sel-list" class="sel-list"></div>
+        <div class="actions">
+          <button class="btn primary" id="run-report" disabled>Run report</button>
+          <button class="btn danger" id="run-live" disabled>Run live…</button>
+          <button class="btn" id="set-status" disabled>Set status…</button>
+          <button class="btn" id="save-batch" disabled>Save batch file</button>
+        </div>
+        <div class="muted small">Run the report first and review it. Live runs create Cognito users and database rows for the selection; re-running a client is safe.</div>
+      </div>
+    </div>
+
+    <div class="card" id="job-card" hidden>
+      <h2>Current run</h2>
+      <div class="job-head">
+        <div id="job-desc" class="small"></div>
+        <div id="job-status" class="small"></div>
+        <div id="job-reports" class="small"></div>
+      </div>
+      <pre class="log" id="job-log"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Recent live runs</h2>
+      <ul class="runs" id="runs"><li class="muted">—</li></ul>
+    </div>
+  </aside>
+</main>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <div class="d-body">
+      <h3 id="c-title">Run live migration?</h3>
+      <div id="c-text"></div>
+      <label class="small" id="c-label">Type <strong class="mono" id="c-env"></strong> to confirm:
+        <input id="c-input" autocomplete="off" style="display:block;margin-top:6px;width:100%">
+      </label>
+    </div>
+    <div class="d-foot">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn danger" id="c-ok" value="ok" disabled>Run live</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="status-dlg">
+  <form method="dialog" id="status-form">
+    <div class="d-body">
+      <h3 id="s-title">Set migration status</h3>
+      <div id="s-text" class="mono small"></div>
+      <label class="field">Status
+        <select id="s-status" aria-label="Migration status">
+          <option value="not_started">Not Started</option>
+          <option value="in_progress">In Progress</option>
+          <option value="scheduled">Migration Scheduled</option>
+          <option value="complete">Migration Complete</option>
+        </select>
+      </label>
+      <label class="field">Scheduled date <span class="muted small" id="s-date-hint">(required for Migration Scheduled)</span>
+        <input type="date" id="s-date" aria-label="Scheduled date">
+      </label>
+      <label class="field">Notes
+        <textarea id="s-notes" rows="3" maxlength="500" aria-label="Notes"></textarea>
+      </label>
+      <div class="field-err" id="s-err" role="alert"></div>
+    </div>
+    <div class="d-foot">
+      <button class="btn" type="button" id="s-cancel">Cancel</button>
+      <button class="btn primary" id="s-ok" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+
+<dialog id="preview-dlg">
+  <form method="dialog">
+    <div class="d-body">
+      <h3 id="p-title"></h3>
+      <div id="p-body"></div>
+      <div class="muted small" id="p-note"></div>
+    </div>
+    <div class="d-foot">
+      <button class="btn" type="button" id="p-copy" hidden>Copy</button>
+      <button class="btn primary" value="close">Close</button>
+    </div>
+  </form>
+</dialog>
+<script>
+// In-browser stand-in for migrate_ui.py's HTTP API, with sample data.
+// Mirrors the server's responses for /api/state, /api/job, /api/run and
+// /api/client-status so the real page script runs unchanged.
+{
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmtDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const fmtStamp = (d) => `${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const daysFromToday = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return fmtDate(d); };
+  const hoursAgo = (h) => { const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() - h); return fmtStamp(d); };
+
+  // users per client (sample)
+  const CLIENT_SIZES = { ACME: 2, BRVL: 3, CHPK: 2, DLTA: 6, EVGN: 4, FRMT: 4, GLNW: 2,
+    HRBR: 1, IVRY: 1, JNPR: 1, KSTL: 4, LKVW: 5 };
+  const clients = {};
+  for (const [c, n] of Object.entries(CLIENT_SIZES))
+    clients[c] = Array.from({ length: n }, (_, i) => (i ? `${c}_U${i}` : c));
+  const unassigned = [
+    { username: "ORPHAN1", reason: "No .prof file" },
+    { username: "NOCLIENT", reason: "Profile has no client= line" },
+  ];
+  // Users a live run will block, and why (mirrors migrate_users blockers).
+  const BLOCKERS = { CHPK_U1: "SECRET_MISSING", KSTL_U2: "PASSWORD_POLICY", DLTA_U4: "CLINIC_NAME_INVALID",
+    ORPHAN1: "PROFILE_MISSING", NOCLIENT: "CLIENT_MISSING" };
+
+  const tracking = {};
+  const migrated = (u, h) => { tracking[u.toLowerCase()] = { status: "migrated", issue_codes: "",
+    last_migrated_at: hoursAgo(h), last_attempt_at: hoursAgo(h) }; };
+  ["ACME", "ACME_U1"].forEach((u) => migrated(u, 50));
+  migrated("BRVL", 49);
+  migrated("CHPK", 26);
+  tracking.chpk_u1 = { status: "blocked", issue_codes: "SECRET_MISSING", last_migrated_at: null, last_attempt_at: hoursAgo(26) };
+  ["DLTA", "DLTA_U1"].forEach((u) => migrated(u, 25));
+
+  const statuses = {
+    ACME: { status: "complete", scheduled_for: null, notes: "Signed off by client", updated_by: "ops-user", updated_at: hoursAgo(48) },
+    CHPK: { status: "in_progress", scheduled_for: null, notes: "1 user blocked on secret", updated_by: "ops-user", updated_at: hoursAgo(26) },
+    DLTA: { status: "in_progress", scheduled_for: null, notes: "", updated_by: "ops-user", updated_at: hoursAgo(25) },
+    EVGN: { status: "scheduled", scheduled_for: daysFromToday(3), notes: "After 6pm PT", updated_by: "ops-user", updated_at: hoursAgo(20) },
+    FRMT: { status: "scheduled", scheduled_for: daysFromToday(-4), notes: "", updated_by: "ops-user", updated_at: hoursAgo(120) },
+    KSTL: { status: "scheduled", scheduled_for: daysFromToday(10), notes: "Waiting on client contact list", updated_by: "ops-user", updated_at: hoursAgo(8) },
+  };
+  const runs = [
+    { id: 12, selection: "clients: CHPK, DLTA", run_by: "ops-user", status: "completed_with_issues", exit_code: 1,
+      selected: 8, migrated: 3, blocked: 1, failed: 0, started_at: hoursAgo(26), finished_at: hoursAgo(26) },
+    { id: 11, selection: "clients: ACME, BRVL", run_by: "ops-user", status: "completed_with_issues", exit_code: 1,
+      selected: 5, migrated: 3, blocked: 2, failed: 0, started_at: hoursAgo(50), finished_at: hoursAgo(50) },
+  ];
+  const SOURCE_USERS = Object.values(clients).flat().length + unassigned.length;
+  let nextRunId = 13;
+  let job = null;
+
+  const userState = (t) => (!t ? "not_started" : t.last_migrated_at ? "migrated" : "attention");
+  const clientState = (s) => {
+    if (!s.length || s.every((x) => x === "not_started")) return "not_started";
+    if (s.includes("attention")) return "attention";
+    if (s.every((x) => x === "migrated")) return "migrated";
+    return "partial";
+  };
+  const userRow = (username, reason) => {
+    const t = tracking[username.toLowerCase()];
+    const row = { username, state: userState(t), status: t ? t.status : null, issue_codes: t ? t.issue_codes : "",
+      last_migrated_at: t ? t.last_migrated_at : null, last_attempt_at: t ? t.last_attempt_at : null };
+    if (reason) row.reason = reason;
+    return row;
+  };
+  const defaultWf = { status: "not_started", scheduled_for: null, notes: "", updated_by: "", updated_at: null };
+
+  function snapshot(since = 0) {
+    if (!job) return null;
+    return { id: job.id, description: job.description, live: job.live, started_at: job.started_at,
+      exit_code: job.exit_code, running: job.exit_code === null, offset: job.lines.length,
+      lines: job.lines.slice(since), reports: job.reports.slice() };
+  }
+
+  function state() {
+    const list = Object.keys(clients).sort().map((c) => {
+      const users = clients[c].map((u) => userRow(u));
+      const states = users.map((u) => u.state);
+      const attempts = users.map((u) => u.last_attempt_at).filter(Boolean).sort();
+      return { client: c, users, total: users.length, migrated: states.filter((s) => s === "migrated").length,
+        attention: states.filter((s) => s === "attention").length, state: clientState(states),
+        workflow: { ...(statuses[c] || defaultWf) }, last_attempt_at: attempts.length ? attempts[attempts.length - 1] : null };
+    });
+    return { clients: list, unassigned: unassigned.map((u) => userRow(u.username, u.reason)),
+      environment: "test", live_enabled: true, tracking_error: null, runs: runs.slice(0, 15), job: snapshot() };
+  }
+
+  const fail = (status, error) => ({ status, body: { error } });
+
+  function selection(body) {
+    const known = new Set(Object.keys(clients));
+    const knownUsers = new Set([...Object.values(clients).flat(), ...unassigned.map((u) => u.username)]);
+    const cs = [...new Set((body.clients || []).map((c) => String(c).toUpperCase()))];
+    const us = [...new Set(body.users || [])];
+    for (const c of cs) if (!known.has(c)) throw fail(400, "Unknown client: " + c);
+    for (const u of us) if (!knownUsers.has(u)) throw fail(400, "Unknown user: " + u);
+    if (!cs.length && !us.length) throw fail(400, "Select at least one client or user");
+    return { cs, us };
+  }
+
+  function startRun(body) {
+    if (job && job.exit_code === null) throw fail(409, "A migration run is already in progress");
+    if (!["report", "live"].includes(body.mode)) throw fail(400, "mode must be 'report' or 'live'");
+    const live = body.mode === "live";
+    if (live && body.confirm !== "test") throw fail(400, "Live run not confirmed for environment 'test'");
+    const { cs, us } = selection(body);
+    const desc = [cs.length && "clients: " + cs.join(", "), us.length && "users: " + us.join(", ")].filter(Boolean).join("; ");
+    const users = [...new Set([...cs.flatMap((c) => clients[c]), ...us])];
+    const blocked = users.filter((u) => BLOCKERS[u]);
+    const stamp = fmtStamp(new Date()).replace(/[-: ]/g, "").replace(/^(\d{8})(\d{6})$/, "$1_$2");
+    const tag = [...cs, ...us].join("_").replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40);
+    const report = `migration_report_${tag}_${stamp}.xlsx`;
+    const cmd = ["python migrate_users.py --environment test --region us-east-1 --user-pool-id us-east-1_EXAMPLE",
+      live ? "" : "--report-only", cs.length ? "--client=" + cs.join(",") : "", ...us.map((u) => "--user=" + u)]
+      .filter(Boolean).join(" ");
+    const runId = live ? nextRunId++ : null;
+    const script = [
+      "> " + cmd,
+      `Selected ${users.length} of ${SOURCE_USERS} user(s) in users.client`,
+      "Reading b_mast, Cognito pool and Secrets Manager...",
+      `Eligible: ${users.length - blocked.length}   Blocked: ${blocked.length}` +
+        (blocked.length ? "   (" + blocked.map((u) => `${u}: ${BLOCKERS[u]}`).join(", ") + ")" : ""),
+    ];
+    if (live) script.push(`Cognito: created/updated ${users.length - blocked.length} user(s)`,
+      "Database: wrote login, client and clinic rows (1 transaction)");
+    script.push("Report written: C:\\EDI\\migration\\output\\" + report);
+    job = { id: Math.random().toString(16).slice(2, 10), description: `${live ? "LIVE" : "Report-only"} run (test): ${desc}`,
+      live, lines: [], reports: [], exit_code: null, started_at: fmtStamp(new Date()) };
+    const me = job;
+    let i = 0;
+    const tick = () => {
+      if (i < script.length) {
+        const line = script[i++];
+        me.lines.push(line);
+        const m = line.match(/^Report written: (.+)$/);
+        if (m) me.reports.push(m[1].split("\\").pop());
+        setTimeout(tick, 450);
+        return;
+      }
+      if (live) {
+        const now = fmtStamp(new Date());
+        for (const u of users) {
+          const prev = tracking[u.toLowerCase()];
+          tracking[u.toLowerCase()] = BLOCKERS[u]
+            ? { status: "blocked", issue_codes: BLOCKERS[u], last_migrated_at: prev ? prev.last_migrated_at : null, last_attempt_at: now }
+            : { status: "migrated", issue_codes: "", last_migrated_at: now, last_attempt_at: now };
+        }
+        for (const c of cs) {
+          const done = clients[c].every((u) => tracking[u.toLowerCase()] && tracking[u.toLowerCase()].last_migrated_at);
+          statuses[c] = { ...(statuses[c] || defaultWf), status: done ? "complete" : "in_progress", updated_by: "demo-user", updated_at: now };
+          me.lines.push(`Client ${c} status: ${done ? "complete" : "in_progress"}`);
+        }
+        me.lines.push(`Tracked as edi_portal_migration_run_id=${runId}`);
+        runs.unshift({ id: runId, selection: desc, run_by: "demo-user",
+          status: blocked.length ? "completed_with_issues" : "completed", exit_code: blocked.length ? 1 : 0,
+          selected: users.length, migrated: users.length - blocked.length, blocked: blocked.length, failed: 0,
+          started_at: me.started_at, finished_at: now });
+      }
+      me.exit_code = blocked.length ? 1 : 0;
+      me.blocked = blocked.map((u) => ({ username: u, code: BLOCKERS[u] }));
+      me.users = users;
+    };
+    setTimeout(tick, 300);
+    return { status: 202, body: { job: snapshot() } };
+  }
+
+  function setClientStatus(body) {
+    const cs = [...new Set((body.clients || []).map((c) => String(c).toUpperCase()))];
+    if (!cs.length) throw fail(400, "Select at least one client");
+    for (const c of cs) if (!clients[c]) throw fail(400, "Unknown client: " + c);
+    if (!["not_started", "in_progress", "scheduled", "complete"].includes(body.status)) throw fail(400, "Invalid status");
+    const date = body.scheduled_for || null;
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw fail(400, "Scheduled date must be YYYY-MM-DD");
+    if (body.status === "scheduled" && !date) throw fail(400, "Migration Scheduled needs a scheduled date");
+    const notes = String(body.notes || "").trim();
+    if (notes.length > 500) throw fail(400, "Notes are limited to 500 characters");
+    for (const c of cs) statuses[c] = { status: body.status, scheduled_for: date, notes,
+      updated_by: "demo-user", updated_at: fmtStamp(new Date()) };
+    return { status: 200, body: { saved: cs } };
+  }
+
+  window.__demoJob = () => job;
+  window.fetch = async (url, opts = {}) => {
+    const u = new URL(url, "http://demo.local/");
+    let result;
+    try {
+      const body = opts.body ? JSON.parse(opts.body) : {};
+      if (u.pathname === "/api/state") result = { status: 200, body: state() };
+      else if (u.pathname === "/api/job") result = { status: 200, body: { job: snapshot(+(u.searchParams.get("since") || 0)) } };
+      else if (u.pathname === "/api/run" && opts.method === "POST") result = startRun(body);
+      else if (u.pathname === "/api/client-status" && opts.method === "POST") result = setClientStatus(body);
+      else result = fail(404, "Not found");
+    } catch (e) {
+      result = e && e.status ? e : fail(500, String(e));
+    }
+    await new Promise((r) => setTimeout(r, 120));
+    return new Response(JSON.stringify(result.body), { status: result.status, headers: { "Content-Type": "application/json" } });
+  };
+}
+
+</script>
+<script>
+"use strict";
+const TOKEN = "demo";
+const STATE_LABELS = { not_started: "Not started", partial: "Partly migrated",
+  migrated: "Migrated", attention: "Needs attention", unknown: "Unknown" };
+const WF_LABELS = { not_started: "Not Started", in_progress: "In Progress",
+  scheduled: "Migration Scheduled", complete: "Migration Complete" };
+const FILTERS = [["all", "All"], ["not_started", "Not Started"], ["in_progress", "In Progress"],
+  ["scheduled", "Migration Scheduled"], ["complete", "Migration Complete"]];
+
+let data = null;
+const selClients = new Set();
+const selUsers = new Set();          // usernames picked individually
+const expanded = new Set();
+let filter = "all";            // workflow status
+let progressFilter = "all";    // derived user progress
+let statusTargets = [];
+let jobOffset = 0, jobId = null, pollTimer = null;
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v === true) n.setAttribute(k, "");
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts,
+    headers: { "X-Migrate-Token": TOKEN, "Content-Type": "application/json", ...(opts.headers || {}) } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || ("HTTP " + res.status));
+  return body;
+}
+
+async function load() {
+  $("refresh").disabled = true;
+  try {
+    data = await api("/api/state");
+    const known = new Set(data.clients.map(c => c.client));
+    for (const c of [...selClients]) if (!known.has(c)) selClients.delete(c);
+    render();
+    $("loaded").textContent = "Loaded " + new Date().toLocaleTimeString();
+    if (data.job) showJob(data.job, true);
+  } catch (e) {
+    notices([["error", "Could not load: " + e.message]]);
+  } finally { $("refresh").disabled = false; }
+}
+
+function notices(list) {
+  const box = $("notices"); box.replaceChildren();
+  for (const [kind, text] of list) box.append(el("div", { class: "notice" + (kind === "error" ? " error" : "") }, text));
+}
+
+function trackingKnown() { return !data.tracking_error; }
+function stateOf(obj) { return trackingKnown() ? obj.state : "unknown"; }
+function pill(state) { return el("span", { class: "pill " + state }, STATE_LABELS[state]); }
+
+function matches(c, q) {
+  if (filter !== "all" && c.workflow.status !== filter) return false;
+  if (progressFilter !== "all" && stateOf(c) !== progressFilter) return false;
+  if (!q) return true;
+  if (c.client.toLowerCase().includes(q)) return true;
+  return c.users.some(u => u.username.toLowerCase().includes(q));
+}
+
+function visibleClients() {
+  const q = $("search").value.trim().toLowerCase();
+  const list = data.clients.filter(c => matches(c, q));
+  // Scheduled view: soonest (and overdue) first.
+  if (filter === "scheduled") list.sort((a, b) =>
+    (a.workflow.scheduled_for || "9999").localeCompare(b.workflow.scheduled_for || "9999") || a.client.localeCompare(b.client));
+  return list;
+}
+
+function render() {
+  const env = data.environment;
+  $("env").textContent = env.toUpperCase();
+  $("env").className = "env" + (env === "prod" ? " prod" : "");
+
+  const n = [];
+  if (data.tracking_error) n.push(["warn", data.tracking_error + ". Status columns show Unknown."]);
+  if (!data.live_enabled) n.push(["warn", "Started without --user-pool-id: report-only (pre-deployment) mode. Live runs are disabled."]);
+  if (data.unassigned.length) n.push(["warn", data.unassigned.length + " user(s) in users.client have no usable profile and can't be selected by client. They're listed under “No client” at the bottom."]);
+  notices(n);
+
+  renderChips(); renderRows(); renderSelection(); renderRuns();
+}
+
+function renderChips() {
+  const counts = { all: data.clients.length };
+  for (const c of data.clients) counts[c.workflow.status] = (counts[c.workflow.status] || 0) + 1;
+  $("progress-filter").disabled = !trackingKnown();
+  $("chips").replaceChildren(...FILTERS.map(([key, label]) =>
+    el("button", { class: "chip", "aria-pressed": String(filter === key), disabled: key !== "all" && !trackingKnown(),
+      onclick: () => { filter = key; renderChips(); renderRows(); } },
+      label, el("span", { class: "n" }, counts[key] || 0))));
+}
+
+function renderRows() {
+  // Rows are rebuilt on each change; put keyboard focus back where it was.
+  const active = document.activeElement;
+  const label = active && $("rows").contains(active) ? active.getAttribute("aria-label") : null;
+  renderRowsInner();
+  if (label) {
+    const target = [...$("rows").querySelectorAll("[aria-label]")].find(n => n.getAttribute("aria-label") === label);
+    if (target) target.focus();
+  }
+}
+
+function renderRowsInner() {
+  const rows = $("rows"); rows.replaceChildren();
+  const vis = visibleClients();
+  const q = $("search").value.trim().toLowerCase();
+  for (const c of vis) {
+    const sel = selClients.has(c.client);
+    const open = expanded.has(c.client) || (q && !c.client.toLowerCase().includes(q));
+    rows.append(el("tr", { class: "client-row" + (sel ? " selected" : "") },
+      el("td", {}, el("input", { type: "checkbox", checked: sel, "aria-label": "Select client " + c.client,
+        onchange: (e) => { toggleClient(c.client, e.target.checked); } })),
+      el("td", {}, el("button", { class: "expander", "aria-expanded": String(open), "aria-label": "Show users for " + c.client,
+        onclick: () => { expanded.has(c.client) ? expanded.delete(c.client) : expanded.add(c.client); renderRows(); } },
+        open ? "▾" : "▸")),
+      el("td", { class: "mono" }, c.client),
+      el("td", { class: "num" }, c.total),
+      el("td", { class: "num" }, trackingKnown() ? c.migrated : "—"),
+      el("td", { class: "num hide-sm" }, trackingKnown() ? (c.attention || "") : "—"),
+      el("td", {}, workflowCell(c)),
+      el("td", {}, pill(stateOf(c))),
+      el("td", { class: "hide-sm muted small" }, c.last_attempt_at || "")));
+    if (open) for (const u of c.users) {
+      if (q && !c.client.toLowerCase().includes(q) && !u.username.toLowerCase().includes(q)) continue;
+      rows.append(userRow(u, sel));
+    }
+  }
+  if (data.unassigned.length && filter === "all" && progressFilter === "all") {
+    const open = expanded.has("__none__");
+    rows.append(el("tr", { class: "client-row" },
+      el("td", {}),
+      el("td", {}, el("button", { class: "expander", "aria-expanded": String(open), "aria-label": "Show users with no client",
+        onclick: () => { open ? expanded.delete("__none__") : expanded.add("__none__"); renderRows(); } },
+        open ? "▾" : "▸")),
+      el("td", { class: "muted" }, "No client"),
+      el("td", { class: "num" }, data.unassigned.length),
+      el("td", {}), el("td", { class: "hide-sm" }), el("td", {}), el("td", {}), el("td", { class: "hide-sm" })));
+    if (open) for (const u of data.unassigned) {
+      if (q && !u.username.toLowerCase().includes(q)) continue;
+      rows.append(userRow(u, false, u.reason));
+    }
+  }
+  $("empty").hidden = vis.length > 0 || (data.unassigned.length > 0 && filter === "all" && progressFilter === "all");
+  $("shown").textContent = vis.length + " of " + data.clients.length + " clients shown";
+  const allSel = vis.length > 0 && vis.every(c => selClients.has(c.client));
+  $("check-visible").checked = allSel;
+  $("check-visible").indeterminate = !allSel && vis.some(c => selClients.has(c.client));
+}
+
+function todayIso() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+function workflowCell(c) {
+  const wf = c.workflow;
+  const tip = [wf.notes, wf.updated_by && ("Updated by " + wf.updated_by + (wf.updated_at ? " " + wf.updated_at : ""))]
+    .filter(Boolean).join("\n");
+  const overdue = wf.status === "scheduled" && wf.scheduled_for && wf.scheduled_for < todayIso();
+  return el("button", { class: "wf-btn", "aria-label": "Set migration status for " + c.client,
+      title: tip || "Set migration status", disabled: !trackingKnown(),
+      onclick: () => openStatus([c.client]) },
+    el("span", { class: "pill wf-" + wf.status }, WF_LABELS[wf.status] || wf.status),
+    wf.scheduled_for && wf.status === "scheduled"
+      ? el("span", { class: "wf-date" + (overdue ? " overdue" : "") }, (overdue ? "Overdue: " : "") + wf.scheduled_for)
+      : null,
+    wf.notes ? el("span", { class: "wf-date muted" }, wf.notes.length > 40 ? wf.notes.slice(0, 40) + "\u2026" : wf.notes) : null);
+}
+
+function openStatus(clients) {
+  statusTargets = clients.slice();
+  const first = data.clients.find(c => c.client === clients[0]);
+  const wf = clients.length === 1 && first ? first.workflow
+    : { status: "scheduled", scheduled_for: "", notes: "" };
+  $("s-title").textContent = clients.length === 1 ? `Migration status: ${clients[0]}` : `Set migration status for ${clients.length} clients`;
+  $("s-text").textContent = clients.length === 1 ? "" : clients.join(", ");
+  $("s-status").value = wf.status;
+  $("s-date").value = wf.scheduled_for || "";
+  $("s-notes").value = wf.notes || "";
+  $("s-err").textContent = "";
+  syncStatusForm();
+  $("status-dlg").returnValue = "";
+  $("status-dlg").showModal();
+  $("s-status").focus();
+}
+
+function syncStatusForm() {
+  const sched = $("s-status").value === "scheduled";
+  $("s-date").required = sched;
+  $("s-date-hint").hidden = !sched;
+}
+
+async function saveStatus(ev) {
+  ev.preventDefault();
+  const status = $("s-status").value, date = $("s-date").value;
+  if (status === "scheduled" && !date) { $("s-err").textContent = "Pick a scheduled date for Migration Scheduled."; return; }
+  $("s-ok").disabled = true;
+  try {
+    await api("/api/client-status", { method: "POST", body: JSON.stringify({
+      clients: statusTargets, status, scheduled_for: date || null, notes: $("s-notes").value }) });
+    $("status-dlg").close("saved");
+    await load();
+  } catch (e) {
+    $("s-err").textContent = e.message;
+  } finally { $("s-ok").disabled = false; }
+}
+
+function userRow(u, clientSelected, reason) {
+  const checked = clientSelected || selUsers.has(u.username);
+  const detail = [];
+  if (reason) detail.push(reason);
+  if (u.status && u.status !== "migrated") detail.push("last attempt: " + u.status.replace("_", " "));
+  if (u.issue_codes) detail.push(u.issue_codes);
+  return el("tr", { class: "user-row" },
+    el("td", {}, el("input", { type: "checkbox", checked, disabled: clientSelected,
+      "aria-label": "Select user " + u.username,
+      title: clientSelected ? "Included because the whole client is selected" : "",
+      onchange: (e) => { e.target.checked ? selUsers.add(u.username) : selUsers.delete(u.username); renderSelection(); } })),
+    el("td", {}),
+    el("td", { class: "mono", colspan: "5" }, u.username,
+      detail.length ? el("span", { class: "muted small" }, "  — " + detail.join(" · ")) : null),
+    el("td", {}, pill(stateOf(u))),
+    el("td", { class: "hide-sm muted small" }, u.last_attempt_at || ""));
+}
+
+function toggleClient(client, on) {
+  on ? selClients.add(client) : selClients.delete(client);
+  renderRows(); renderSelection();
+}
+
+function selectionPayload() {
+  const clientUsers = new Set();
+  for (const c of data.clients) if (selClients.has(c.client)) for (const u of c.users) clientUsers.add(u.username);
+  const users = [...selUsers].filter(u => !clientUsers.has(u));
+  return { clients: [...selClients].sort(), users: users.sort(), userCount: clientUsers.size + users.length };
+}
+
+function renderSelection() {
+  const p = selectionPayload();
+  const list = $("sel-list"); list.replaceChildren();
+  for (const c of p.clients) list.append(el("span", { class: "tag mono" }, c,
+    el("button", { "aria-label": "Remove " + c, onclick: () => toggleClient(c, false) }, "×")));
+  for (const u of p.users) list.append(el("span", { class: "tag mono" }, u,
+    el("button", { "aria-label": "Remove " + u, onclick: () => { selUsers.delete(u); renderRows(); renderSelection(); } }, "×")));
+  const any = p.clients.length + p.users.length > 0;
+  $("sel-summary").textContent = any
+    ? `${p.clients.length} client(s) and ${p.users.length} individual user(s) — ${p.userCount} user(s) in total.`
+    : "Nothing selected. Tick clients, or expand a client to pick single users.";
+  const busy = !!(data.job && data.job.running);
+  $("run-report").disabled = !any || busy;
+  $("run-live").disabled = !any || busy || !data.live_enabled;
+  $("save-batch").disabled = p.clients.length === 0;
+  $("set-status").disabled = p.clients.length === 0 || !trackingKnown();
+  $("set-status").title = p.users.length ? "Status is per client; individual users are ignored" : "";
+  $("save-batch").title = p.users.length ? "Batch files hold clients only; individual users are not saved" : "";
+}
+
+function renderRuns() {
+  const ul = $("runs"); ul.replaceChildren();
+  if (!data.runs.length) { ul.append(el("li", { class: "muted" }, trackingKnown() ? "No live runs recorded yet." : "Unavailable.")); return; }
+  for (const r of data.runs) {
+    const st = { completed: "migrated", completed_with_issues: "partial", failed: "attention", running: "not_started" }[r.status] || "unknown";
+    ul.append(el("li", {},
+      el("div", {}, el("strong", {}, "#" + r.id), " ", el("span", { class: "pill " + st }, r.status.replaceAll("_", " ")),
+        " ", el("span", { class: "muted" }, r.started_at || "")),
+      el("div", { class: "mono small" }, r.selection),
+      el("div", { class: "muted small" },
+        `${r.migrated} migrated · ${r.blocked} blocked · ${r.failed} failed of ${r.selected}` + (r.run_by ? " · " + r.run_by : ""))));
+  }
+}
+
+async function startRun(mode, confirm) {
+  const p = selectionPayload();
+  try {
+    const res = await api("/api/run", { method: "POST",
+      body: JSON.stringify({ mode, clients: p.clients, users: p.users, confirm }) });
+    jobOffset = 0; jobId = null; $("job-log").textContent = "";
+    showJob(res.job, false);
+  } catch (e) { alert(e.message); }
+}
+
+function showJob(job, fromState) {
+  if (!job) return;
+  $("job-card").hidden = false;
+  if (job.id !== jobId) { jobId = job.id; jobOffset = 0; $("job-log").textContent = ""; }
+  $("job-desc").textContent = job.description;
+  if (!fromState || job.running) poll();
+  else { appendLines(job.lines); jobOffset = job.offset; finishJob(job); }
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  try {
+    const { job } = await api("/api/job?since=" + jobOffset);
+    if (!job) return;
+    if (job.id !== jobId) { jobId = job.id; jobOffset = 0; $("job-log").textContent = ""; return poll(); }
+    appendLines(job.lines); jobOffset = job.offset;
+    data.job = job;
+    if (job.running) {
+      $("job-status").replaceChildren(el("span", { class: "pill partial" }, "Running…"), " started " + job.started_at);
+      renderSelection();
+      pollTimer = setTimeout(poll, 1000);
+    } else {
+      finishJob(job);
+      if (job.live) load();   // refresh tracking status after a live run
+      else renderSelection();
+    }
+  } catch (e) {
+    $("job-status").textContent = "Lost contact with the UI server: " + e.message;
+  }
+}
+
+function appendLines(lines) {
+  if (!lines || !lines.length) return;
+  const log = $("job-log");
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.textContent += lines.join("\n") + "\n";
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function finishJob(job) {
+  const map = { 0: ["migrated", "Finished cleanly (exit 0)"], 1: ["partial", "Finished with issues (exit 1) — check the report"],
+    2: ["attention", "Stopped with a fatal error (exit 2)"] };
+  const [cls, text] = map[job.exit_code] || ["attention", "Exited with code " + job.exit_code];
+  $("job-status").replaceChildren(el("span", { class: "pill " + cls }, text));
+  const box = $("job-reports"); box.replaceChildren();
+  for (const name of job.reports) box.append(el("div", {},
+    el("a", { href: "/reports/" + encodeURIComponent(name) + "?t=" + encodeURIComponent(TOKEN) }, "Download " + name)));
+}
+
+function saveBatch() {
+  const p = selectionPayload();
+  const stamp = new Date().toISOString().slice(0, 10);
+  const text = `# EDI Portal migration batch (${data.environment}) created ${new Date().toLocaleString()}\n` +
+    `# Use with: migrate_users.py --clients-file <this file>\n` + p.clients.join("\n") + "\n";
+  const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })),
+    download: `clients_${data.environment}_${stamp}.txt` });
+  document.body.append(a); a.click(); a.remove();
+}
+
+function openConfirm() {
+  const p = selectionPayload();
+  const env = data.environment;
+  $("c-title").textContent = `Run live migration in ${env.toUpperCase()}?`;
+  $("c-text").replaceChildren(
+    el("p", { style: "margin:0" }, `This creates Cognito users and database records for ${p.userCount} user(s):`),
+    el("p", { class: "mono small", style: "margin:0" }, [p.clients.join(", "), p.users.join(", ")].filter(Boolean).join(" + ")));
+  $("c-env").textContent = env;
+  $("c-input").value = "";
+  $("c-ok").disabled = true;
+  // Escape keeps the previous returnValue; reset so a cancel can never reuse an earlier "ok".
+  $("confirm").returnValue = "";
+  $("confirm").showModal();
+  $("c-input").focus();
+}
+
+$("c-input").addEventListener("input", (e) => { $("c-ok").disabled = e.target.value.trim() !== data.environment; });
+$("confirm").addEventListener("close", () => {
+  const typed = $("c-input").value.trim();
+  if ($("confirm").returnValue === "ok" && typed === data.environment) startRun("live", typed);
+});
+$("run-report").addEventListener("click", () => startRun("report"));
+$("run-live").addEventListener("click", openConfirm);
+$("save-batch").addEventListener("click", saveBatch);
+$("set-status").addEventListener("click", () => openStatus(selectionPayload().clients));
+$("s-status").addEventListener("change", syncStatusForm);
+$("status-form").addEventListener("submit", saveStatus);
+$("s-cancel").addEventListener("click", () => $("status-dlg").close("cancel"));
+$("progress-filter").addEventListener("change", (e) => { progressFilter = e.target.value; renderRows(); });
+$("refresh").addEventListener("click", load);
+$("search").addEventListener("input", renderRows);
+$("sel-visible").addEventListener("click", () => { for (const c of visibleClients()) selClients.add(c.client); renderRows(); renderSelection(); });
+$("check-visible").addEventListener("change", (e) => {
+  for (const c of visibleClients()) e.target.checked ? selClients.add(c.client) : selClients.delete(c.client);
+  renderRows(); renderSelection();
+});
+$("sel-none").addEventListener("click", () => { selClients.clear(); selUsers.clear(); renderRows(); renderSelection(); });
+load();
+</script>
+<script>
+// Demo-only behaviour for things a shared page can't do (alerts, downloads).
+{
+  let toastTimer = null;
+  const toast = (msg) => {
+    let t = document.querySelector(".toast");
+    if (!t) { t = el("div", { class: "toast", role: "status" }); document.body.append(t); }
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+  };
+  window.alert = toast;
+
+  const preview = (title, content, note, copyText) => {
+    $("p-title").textContent = title;
+    $("p-body").replaceChildren(content);
+    $("p-note").textContent = note || "";
+    $("p-copy").hidden = !copyText;
+    $("p-copy").onclick = async () => {
+      try { await navigator.clipboard.writeText(copyText); toast("Copied"); }
+      catch { toast("Copy isn't available here; select the text instead."); }
+    };
+    $("preview-dlg").showModal();
+  };
+
+  // Report links: show a summary instead of downloading the .xlsx.
+  const realFinish = finishJob;
+  finishJob = function (job) {
+    realFinish(job);
+    for (const a of document.querySelectorAll("#job-reports a")) {
+      const name = a.textContent.replace(/^Download /, "");
+      a.textContent = "View " + name;
+      a.setAttribute("href", "#");
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        const run = window.__demoJob() || {};
+        const blocked = new Map((run.blocked || []).map((b) => [b.username, b.code]));
+        const rows = (run.users || []).map((u) => el("tr", {},
+          el("td", { class: "mono" }, u),
+          el("td", {}, blocked.has(u) ? "blocked" : run.live ? "migrated" : "eligible"),
+          el("td", { class: "mono small" }, blocked.get(u) || "")));
+        const table = el("div", { style: "max-height:50vh;overflow:auto" },
+          el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Username"), el("th", {}, "Outcome"), el("th", {}, "Issue"))),
+            el("tbody", {}, rows)));
+        preview(name, table,
+          "Sample of the Users sheet. The real tool downloads the Excel report (Summary, Users, Issues, Missing Clinics, Clinic Name Overrides).");
+      });
+    }
+  };
+
+  // Batch file: show the file contents instead of downloading it.
+  saveBatch = function () {
+    const p = selectionPayload();
+    const text = `# EDI Portal migration batch (${data.environment}) created ${new Date().toLocaleString()}\n` +
+      "# Use with: migrate_users.py --clients-file <this file>\n" + p.clients.join("\n") + "\n";
+    preview(`clients_${data.environment}_${todayIso()}.txt`, el("pre", {}, text),
+      "The real tool downloads this as a text file for scheduled runs.", text);
+  };
+  // The button's listener was bound to the original function; rebind.
+  const sb = $("save-batch");
+  const fresh = sb.cloneNode(true);
+  sb.replaceWith(fresh);
+  fresh.addEventListener("click", () => saveBatch());
+}
+
+</script>
